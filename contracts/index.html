@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fake Product Detector</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Sora:wght@600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.7.0/ethers.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<style>
+:root{
+  --ink:#0b1b2b; --mute:#5b6b7b; --line:#e3e9ef; --bg:#eef3f6; --card:#ffffff;
+  --brand:#10b981; --brand2:#0ea5e9; --deep:#061a2b;
+  --ok:#0a7d52; --okbg:#e7f8f0; --okline:#9be3c4;
+  --bad:#b42318; --badbg:#feeceb; --badline:#f5b5af;
+  --warn:#8a5700; --warnbg:#fff4d9; --warnline:#f2cf80;
+  --r:18px;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif}
+h1,h2,h3{font-family:Sora,Inter,sans-serif;margin:0}
+button,input{font:inherit}
+
+/* ---------- hero ---------- */
+.hero{position:relative;overflow:hidden;color:#fff;padding:28px 20px 110px;
+  background:radial-gradient(900px 400px at 85% -10%,#0ea5e955,transparent 60%),
+             radial-gradient(700px 380px at 0% 110%,#10b98144,transparent 60%),
+             linear-gradient(160deg,#04121f,#0a2a3f 70%,#0b3b4a)}
+.hero::after{content:"";position:absolute;inset:0;opacity:.07;pointer-events:none;
+  background-image:linear-gradient(#fff 1px,transparent 1px),linear-gradient(90deg,#fff 1px,transparent 1px);background-size:38px 38px}
+.wrap{max-width:760px;margin:0 auto;position:relative;z-index:1}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:44px}
+.brand{display:flex;align-items:center;gap:10px;font-family:Sora,Inter,system-ui,sans-serif;font-weight:700;letter-spacing:.2px}
+.brand svg{width:34px;height:34px}
+.pill{display:inline-flex;align-items:center;gap:8px;font-size:.8rem;padding:6px 12px;border-radius:999px;
+  background:#ffffff14;border:1px solid #ffffff2e;color:#d8f3ea}
+.dot{width:8px;height:8px;border-radius:50%;background:#34d399;box-shadow:0 0 0 4px #34d39933;animation:pulse 2s infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 7px #34d39911}}
+.hero h1{font-size:clamp(2rem,6vw,3.2rem);line-height:1.1;font-weight:800;max-width:14ch}
+.hero h1 span{background:linear-gradient(90deg,#34d399,#38bdf8);-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero p{margin:16px 0 22px;color:#b9d2dc;max-width:46ch;font-size:1.05rem}
+.chips{display:flex;flex-wrap:wrap;gap:10px}
+.chip{display:flex;align-items:center;gap:8px;font-size:.88rem;color:#d8f3ea;background:#ffffff10;border:1px solid #ffffff22;padding:7px 12px;border-radius:12px}
+.chip svg{width:16px;height:16px;color:#34d399}
+
+/* ---------- main card ---------- */
+main{max-width:760px;margin:-72px auto 60px;padding:0 16px;position:relative;z-index:2}
+.card{background:var(--card);border-radius:var(--r);box-shadow:0 20px 50px -20px #06203a40,0 2px 6px #06203a14;border:1px solid var(--line);overflow:hidden}
+.tabs{display:grid;grid-template-columns:1fr 1fr;background:#f5f8fa;border-bottom:1px solid var(--line);padding:6px;gap:6px}
+.tabs button{display:flex;align-items:center;justify-content:center;gap:8px;padding:13px 10px;border:0;border-radius:12px;background:transparent;color:var(--mute);font-weight:600;cursor:pointer;transition:.18s}
+.tabs button svg{width:18px;height:18px}
+.tabs button:hover{color:var(--ink)}
+.tabs button[aria-selected=true]{background:#fff;color:var(--ink);box-shadow:0 2px 8px #06203a1f}
+.panel{padding:26px}
+.panel h2{font-size:1.35rem;margin-bottom:4px}
+.lead{margin:0 0 20px;color:var(--mute)}
+.hidden{display:none}
+
+/* ---------- forms ---------- */
+label{display:block;font-size:.85rem;font-weight:600;margin:0 0 6px;color:#2a3b4c}
+.field{margin-bottom:16px}
+input{width:100%;padding:13px 14px;border:1.5px solid var(--line);border-radius:12px;background:#fbfdfe;color:var(--ink);transition:.15s}
+input::placeholder{color:#9aa9b6}
+input:focus{outline:none;border-color:var(--brand2);box-shadow:0 0 0 4px #0ea5e91f;background:#fff}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:6px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;padding:13px 20px;border:0;border-radius:12px;font-weight:600;cursor:pointer;transition:transform .12s,box-shadow .18s,background .18s}
+.btn svg{width:18px;height:18px}
+.btn.primary{color:#04251a;background:linear-gradient(135deg,#34d399,#10b981);box-shadow:0 8px 20px -8px #10b981aa}
+.btn.primary:hover{transform:translateY(-1px);box-shadow:0 12px 24px -8px #10b981cc}
+.btn.ghost{background:#fff;color:var(--ink);border:1.5px solid var(--line)}
+.btn.ghost:hover{border-color:#b8c6d2;background:#f8fbfc}
+.btn.dark{background:var(--deep);color:#fff}
+.btn.dark:hover{background:#0b2a40}
+.btn:disabled{opacity:.6;cursor:wait}
+button:focus-visible,input:focus-visible{outline:3px solid #2563eb;outline-offset:2px}
+.wallet{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 14px;border:1.5px dashed var(--line);border-radius:14px;margin-bottom:20px;background:#fafcfd}
+.wallet small{color:var(--mute)}
+.wallet b{font-size:.9rem;word-break:break-all}
+.note{color:var(--mute);font-size:.88rem;margin:10px 0 0}
+#reader{position:absolute;left:-9999px;top:0;width:320px}
+.banner{margin:0 0 18px;padding:12px 14px;border-radius:12px;background:var(--warnbg);border:1px solid var(--warnline);color:var(--warn);font-size:.92rem}
+
+/* ---------- results ---------- */
+#vresult,#rresult{margin-top:22px}
+.loading{display:flex;align-items:center;gap:12px;color:var(--mute);padding:14px 0}
+.spin{width:22px;height:22px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--brand2);animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.result{border-radius:16px;border:1.5px solid;padding:22px;animation:rise .35s ease both}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}}
+.result.ok{background:var(--okbg);border-color:var(--okline)}
+.result.bad{background:var(--badbg);border-color:var(--badline)}
+.result.warn{background:var(--warnbg);border-color:var(--warnline)}
+.status{display:flex;align-items:center;gap:16px;margin-bottom:16px}
+.badge{flex:none;width:64px;height:64px;border-radius:50%;display:grid;place-items:center;color:#fff;animation:pop .45s cubic-bezier(.2,1.6,.4,1) both}
+@keyframes pop{from{transform:scale(.3);opacity:0}}
+.badge svg{width:34px;height:34px}
+.ok .badge{background:linear-gradient(135deg,#34d399,#059669)}
+.bad .badge{background:linear-gradient(135deg,#f87171,#dc2626)}
+.warn .badge{background:linear-gradient(135deg,#fbbf24,#d97706)}
+.status h3{font-size:1.4rem;line-height:1.2}
+.ok h3{color:var(--ok)} .bad h3{color:var(--bad)} .warn h3{color:var(--warn)}
+.status p{margin:2px 0 0;font-size:.95rem;color:#33475a}
+.kvs{display:grid;gap:8px;margin-top:4px;grid-template-columns:1fr 1fr}
+.kv.wide{grid-column:1/-1}
+@media (max-width:560px){.kvs{grid-template-columns:1fr}}
+.kv{background:#ffffffb8;border:1px solid #0b1b2b14;border-radius:12px;padding:10px 14px}
+.kv span{display:block;font-size:.72rem;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.kv b{display:block;font-weight:600;word-break:break-all}
+.kv b.mono{font-weight:500;font-size:.82rem}
+.qrbox{display:grid;place-items:center;margin:4px 0 16px}
+#qr{background:#fff;padding:14px;border-radius:16px;border:1px solid var(--line);box-shadow:0 10px 24px -14px #06203a55;line-height:0}
+#qr img,#qr canvas{max-width:100%;height:auto}
+.result .btn{margin-top:16px}
+.foot{text-align:center;color:var(--mute);font-size:.82rem;padding:0 16px 40px}
+@media (max-width:560px){.grid2{grid-template-columns:1fr}.panel{padding:20px}.status{align-items:flex-start}.hero{padding-bottom:100px}}
+select{width:100%;padding:13px 14px;border:1.5px solid var(--line);border-radius:12px;background:#fbfdfe;color:var(--ink);font:inherit;transition:.15s}
+select:focus{outline:none;border-color:var(--brand2);box-shadow:0 0 0 4px #0ea5e91f;background:#fff}
+.inline{display:flex;gap:10px}
+.inline input{flex:1;min-width:0}
+.opt{font-weight:400;color:var(--mute)}
+#camwrap{margin:0 0 16px}
+#cam{border-radius:14px;overflow:hidden;border:1.5px solid var(--line);max-width:420px}
+.claimbox{margin-top:16px;padding:14px;border-radius:14px;background:#ffffffb8;border:1px dashed var(--okline)}
+.claimbox .btn{margin-top:0}
+.btn .spin{width:16px;height:16px;border-width:2px}
+.labels{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:10px;margin-top:16px}
+.label{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px}
+.lq{line-height:0}.lq img,.lq canvas{width:150px;height:150px}
+.lt{display:flex;flex-direction:column;font-size:.82rem;gap:2px}.lt b{font-size:.92rem}.lt span{color:var(--mute)}
+.lc{grid-column:1/-1;border-top:1px dashed var(--line);padding-top:6px;display:flex;flex-direction:column;gap:2px;font-size:.75rem;color:var(--mute)}
+.lc b{color:var(--ink);font-size:.95rem;letter-spacing:.06em}
+@media (max-width:560px){.inline{flex-direction:column}}
+@media print{body *{visibility:hidden}#labels,#labels *{visibility:visible}#labels{position:absolute;left:0;top:0;width:100%}.label{break-inside:avoid}#labels .qrdl{display:none}}
+.qrdl{align-self:flex-start;margin-top:6px;padding:4px 10px;font-size:.75rem;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:pointer;color:var(--ink)}
+/* ---------- multi-product register ---------- */
+.prod{border:1.5px solid var(--line);border-radius:16px;padding:16px 16px 2px;margin-bottom:14px;background:#fff;position:relative}
+.prod.err{border-color:var(--badline);background:#fffafa}
+.prodhead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+.prodhead h3{font-size:1.02rem;display:flex;align-items:center;gap:10px}
+.pnum{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--deep);color:#fff;font-size:.82rem}
+.ptools{display:flex;gap:6px}
+.tbtn{padding:6px 11px;font-size:.8rem;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--ink);cursor:pointer;font-weight:600}
+.tbtn:hover{background:#f3f7f9}
+.tbtn.del{color:var(--bad)}
+.tbtn:disabled{opacity:.4;cursor:default}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:0 14px}
+.grid3 .field label,.grid2 .field label{font-size:.85rem}
+.ferr{color:var(--bad);font-size:.85rem;margin:-6px 0 12px}
+.field input.bad,.field select.bad{border-color:#f0a19a;background:#fff6f5}
+.addp{width:100%;border-style:dashed !important;margin-bottom:16px}
+.sumbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:14px 16px;border-radius:14px;background:var(--okbg);border:1px solid var(--okline)}
+#psum{font-size:.92rem;color:#1d4a39}
+#psum b{color:var(--ok)}
+.steps{list-style:none;padding:0;margin:16px 0 0;display:grid;gap:8px}
+.steps li{display:flex;align-items:center;gap:10px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:#fff;font-size:.92rem}
+.steps li .st{margin-left:auto;font-size:.82rem;color:var(--mute);white-space:nowrap}
+.steps li.done{border-color:var(--okline);background:var(--okbg)}.steps li.done .st{color:var(--ok)}
+.steps li.fail{border-color:var(--badline);background:var(--badbg)}.steps li.fail .st{color:var(--bad)}
+.steps li.now{border-color:#7dd3fc;background:#f0f9ff}
+.steps .spin{width:14px;height:14px;border-width:2px}
+.lgroup{margin-top:18px}
+.lgroup h4{margin:0 0 4px;font-family:Sora,Inter,sans-serif;font-size:1rem}
+.lgroup .note{margin:0}
+@media (max-width:640px){.grid3{grid-template-columns:1fr 1fr}}
+@media (max-width:420px){.grid3{grid-template-columns:1fr}}
+@media print{.lgroup h4,.lgroup .note{visibility:visible}}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-shield" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M8.5 12l2.5 2.5 4.5-5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" d="M12 6v8M12 18.2v.1"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></g></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-cam" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></g></symbol>
+  <symbol id="i-wallet" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h14a2 2 0 012 2v9a2 2 0 01-2 2H6a2 2 0 01-2-2z"/><path d="M4 7l11-3v3M16 14h.01"/></g></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 16V5m0 0l-4 4m4-4l4 4M5 20h14"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11m0 0l-4-4m4 4l4-4M5 20h14"/></symbol>
+  <symbol id="i-print" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M7 9V4h10v5M7 17H5a1 1 0 01-1-1v-6a1 1 0 011-1h14a1 1 0 011 1v6a1 1 0 01-1 1h-2"/><path d="M7 14h10v6H7z"/></g></symbol>
+  <symbol id="i-coin" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M9.5 10h4a1.5 1.5 0 010 3h-3a1.5 1.5 0 000 3h4"/></g></symbol>
+</svg>
+
+<header class="hero">
+  <div class="wrap">
+    <div class="top">
+      <div class="brand"><svg style="color:#34d399"><use href="#i-shield"/></svg> Fake Product Detector</div>
+      <span class="pill"><span class="dot"></span> <span id="netname">Sepolia testnet</span></span>
+    </div>
+    <h1>Is your product <span>really genuine?</span></h1>
+    <p>Scan the QR code and check it against the blockchain in seconds. Records can’t be edited or deleted, and each one is signed by a verified manufacturer.</p>
+    <div class="chips">
+      <div class="chip"><svg><use href="#i-check"/></svg>No wallet needed to verify</div>
+      <div class="chip"><svg><use href="#i-check"/></svg>Copied QR codes get flagged</div>
+      <div class="chip"><svg><use href="#i-check"/></svg>Claim it, earn 10 FPD</div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div class="card">
+    <div class="tabs" role="tablist">
+      <button role="tab" id="t-verify" aria-selected="true"><svg><use href="#i-search"/></svg>Verify product</button>
+      <button role="tab" id="t-register" aria-selected="false"><svg><use href="#i-plus"/></svg>Register products</button>
+    </div>
+
+    <section class="panel" id="p-verify">
+      <div id="cfgwarn"></div>
+      <h2>Check a product</h2>
+      <p class="lead">Scan the QR code with your camera, upload a photo of it, or paste the product ID.</p>
+      <div class="actions" style="margin-bottom:16px">
+        <button class="btn primary" id="btnCam"><svg><use href="#i-cam"/></svg>Scan with camera</button>
+        <button class="btn ghost" id="btnUpload"><svg><use href="#i-upload"/></svg>Upload QR photo</button>
+        <input type="file" id="qrfile" accept="image/*" hidden>
+      </div>
+      <div id="camwrap" class="hidden"><div id="cam"></div><button class="btn ghost" id="btnCamStop" style="margin-top:10px">Stop camera</button></div>
+      <div class="field">
+        <label for="vid">Product ID</label>
+        <div class="inline">
+          <input id="vid" class="mono" placeholder="0x…" autocomplete="off" spellcheck="false">
+          <button class="btn dark" id="btnVerify"><svg><use href="#i-shield"/></svg>Verify</button>
+        </div>
+      </div>
+      <div id="reader"></div>
+      <div id="vresult" aria-live="polite"></div>
+    </section>
+
+    <section class="panel hidden" id="p-register">
+      <h2>Register products</h2>
+      <p class="lead">For approved manufacturers. Needs MetaMask on Sepolia. Add as many different products as you like, each with its own details and quantity, then register them all in one go.</p>
+      <div class="wallet">
+        <div><small>Wallet</small><br><b class="mono" id="acct">Not connected</b><br><small id="makerline"></small></div>
+        <button class="btn dark" id="btnConnect"><svg><use href="#i-wallet"/></svg>Connect MetaMask</button>
+      </div>
+      <div id="plist"></div>
+      <button class="btn ghost addp" id="btnAddProd"><svg><use href="#i-plus"/></svg>Add another product</button>
+      <div class="sumbar">
+        <div id="psum"></div>
+        <button class="btn primary" id="btnRegister"><svg><use href="#i-plus"/></svg>Register all on blockchain</button>
+      </div>
+      <p class="note" style="margin:10px 0 0">The manufacturer name shown to buyers is the verified company name linked to your wallet by the system owner. Up to 200 items per product.</p>
+      <div id="rprogress" aria-live="polite"></div>
+      <div id="rresult" aria-live="polite"></div>
+    </section>
+  </div>
+</main>
+<p class="foot">Fake Product Detector v2 · Introduction to Blockchain · BUBT CSE</p>
+
+<script>
+// ===== CONFIG: fill these in after deploying the v2 contracts in Remix =====
+const CONFIG = Object.assign({
+  CONTRACT_ADDRESS: "0x311093Be0a621B397D68B998a3Dd05a3955F4Cbc",                       // ProductRegistry v2 address on Sepolia
+  // Read-only RPCs used for verification (no wallet needed). If one is down the next is tried.
+  READ_RPCS: ["https://ethereum-sepolia-rpc.publicnode.com", "https://sepolia.drpc.org", "https://rpc.sepolia.org"],
+  CHAIN_ID: 11155111,
+  NETWORK_NAME: "Sepolia testnet",
+  // Address of this page as phones can reach it, e.g. "https://your-site.netlify.app/".
+  // Leave "" to use the address of the page you are on now.
+  PUBLIC_URL: ""
+}, window.FPD_CONFIG || {});
+// ==========================================================================
+
+const ABI = [
+  "function registerProduct(bytes32 productId,tuple(string name,uint8 category,string companyCode,string batchNo,uint16 mfgDay,uint16 expiryDay) info,bytes32 claimHash) returns (uint32)",
+  "function createModel(tuple(string name,uint8 category,string companyCode,string batchNo,uint16 mfgDay,uint16 expiryDay) info) returns (uint32)",
+  "function registerItems(uint32 modelId,bytes32[] ids,bytes32[] claimHashes)",
+  "function verifyProduct(bytes32 productId) view returns (tuple(bool exists,string name,string manufacturer,bool makerActive,uint8 category,string companyCode,string batchNo,uint16 mfgDay,uint16 expiryDay,uint256 registeredAt,address registeredBy,address claimedBy,uint256 claimedAt,uint32 modelId,uint16 serial,uint8 failedClaims))",
+  "function claimProduct(bytes32 productId,string claimCode) returns (bool)",
+  "function isManufacturer(address) view returns (bool)",
+  "function manufacturerName(address) view returns (string)",
+  "function token() view returns (address)",
+  "event ModelCreated(uint32 indexed modelId,address indexed maker)"
+];
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let signer = null, me = null;
+$("netname").textContent = CONFIG.NETWORK_NAME;
+
+if (!/^0x[0-9a-fA-F]{40}$/.test(CONFIG.CONTRACT_ADDRESS)){
+  $("cfgwarn").innerHTML = `<div class="banner"><b>Setup needed:</b> deploy the v2 contracts, then put the ProductRegistry address in <code>CONTRACT_ADDRESS</code> near the bottom of <code>index.html</code>.</div>`;
+}
+
+// Read with fallback: try each public RPC until one answers.
+async function readCall(fn){
+  let last;
+  for (const url of CONFIG.READ_RPCS){
+    try{
+      const p = new ethers.JsonRpcProvider(url, CONFIG.CHAIN_ID, {staticNetwork: ethers.Network.from(CONFIG.CHAIN_ID)});
+      return await fn(new ethers.Contract(CONFIG.CONTRACT_ADDRESS, ABI, p));
+    }catch(e){ last = e; }
+  }
+  throw last;
+}
+
+// ---- ui helpers ----
+const icon = n => `<svg><use href="#i-${n}"/></svg>`;
+const loading = t => `<div class="loading"><span class="spin"></span>${t}</div>`;
+function card(kind, title, text, body = ""){
+  const ic = {ok:"check", bad:"x", warn:"warn"}[kind];
+  return `<div class="result ${kind}"><div class="status"><div class="badge">${icon(ic)}</div><div><h3>${title}</h3><p>${text}</p></div></div>${body}</div>`;
+}
+function row(k,v,mono){ return `<div class="kv${mono?' wide':''}"><span>${k}</span><b${mono?' class="mono"':''}>${esc(v)}</b></div>`; }
+const fmt = ts => new Date(Number(ts)*1000).toLocaleString();
+const CATEGORIES = ["Food & Beverage","Medicine","Electronics / Tech","Furniture","Clothing & Fashion","Cosmetics","Other"];
+const toDay = s => s ? Math.floor(Date.parse(s)/86400000) : 0;
+const fromDay = n => Number(n) ? new Date(Number(n)*86400000).toISOString().slice(0,10) : "-";
+const short = a => a.slice(0,8) + "…" + a.slice(-6);
+
+// Claim codes: 12 characters of Crockford base32 = 60 random bits, printed INSIDE the box.
+const ALPHA = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), b => ALPHA[b & 31]).join("");
+const showCode = c => c.match(/.{4}/g).join("-");
+const normCode = s => s.toUpperCase().replace(/[^0-9A-Z]/g,"").replace(/O/g,"0").replace(/[IL]/g,"1");
+const claimHash = (id, code) => ethers.solidityPackedKeccak256(["bytes32","string"], [id, code]);
+
+// ---- tabs ----
+function show(tab){
+  for (const t of ["verify","register"]){
+    $("p-"+t).classList.toggle("hidden", t!==tab);
+    $("t-"+t).setAttribute("aria-selected", t===tab);
+  }
+}
+$("t-verify").onclick = () => show("verify");
+$("t-register").onclick = () => show("register");
+
+// ---- verify ----
+async function verify(id){
+  const out = $("vresult");
+  id = (id||"").trim();
+  if (!/^0x[0-9a-fA-F]{64}$/.test(id)){
+    out.innerHTML = card("bad","Fake or invalid","That is not a valid product ID. Scan the QR code again or paste the full ID.");
+    return;
+  }
+  out.innerHTML = loading("Checking the blockchain…");
+  try{
+    const t0 = performance.now();
+    const p = await readCall(c => c.verifyProduct(id));
+    const secs = ((performance.now()-t0)/1000).toFixed(2);
+    if (!p.exists){
+      out.innerHTML = card("bad","Fake or invalid","This ID is not registered on the blockchain. Do not trust this product.", `<p class="note">Checked in ${secs}s</p>`);
+      return;
+    }
+    const details = `<div class="kvs">${row("Product",p.name)}${row("Manufacturer (verified)",p.manufacturer + (p.makerActive ? "" : "  (approval withdrawn)"))}${row("Category",CATEGORIES[Number(p.category)-1]||"-")}${row("Company code",p.companyCode||"-")}${row("Batch · item",(p.batchNo||"-") + " · #" + p.serial)}${row("Manufacture date",fromDay(p.mfgDay))}${row("Expiry date",fromDay(p.expiryDay))}${row("Registered on",fmt(p.registeredAt))}${row("Registered by wallet",p.registeredBy,true)}</div>`;
+    const expired = Number(p.expiryDay) && Number(p.expiryDay) < Math.floor(Date.now()/86400000);
+    const claimed = p.claimedBy !== ethers.ZeroAddress;
+    const mine = claimed && me && p.claimedBy.toLowerCase() === me.toLowerCase();
+    if (mine){
+      out.innerHTML = card("ok","Genuine, and it’s yours",`You claimed this product on ${esc(fmt(p.claimedAt))}.`, details + `<p class="note">Checked in ${secs}s</p>`);
+    } else if (claimed){
+      out.innerHTML = card("warn","Registered, but already claimed",`The owner of this item claimed it on ${esc(fmt(p.claimedAt))}. If you just bought it new, this QR code was probably copied onto a fake box.`, details + `<p class="note">Checked in ${secs}s</p>`);
+    } else if (Number(p.failedClaims) > 0){
+      out.innerHTML = card("warn","Registered, but someone entered a wrong claim code",
+        `${p.failedClaims} claim attempt${Number(p.failedClaims)>1?"s":""} with a wrong code ${Number(p.failedClaims)>1?"were":"was"} recorded for this QR code. That happens when the QR code was copied onto fake boxes. If your box has the correct code inside, you can still claim it.`,
+        details + claimBox(secs));
+      $("btnClaim").onclick = () => claim(id, $("ccode").value);
+    } else if (!p.makerActive){
+      out.innerHTML = card("warn","Registered by a manufacturer that is no longer approved","Be careful: the system owner withdrew this manufacturer’s approval.", details);
+    } else {
+      out.innerHTML = card(expired ? "warn" : "ok", expired ? "Genuine, but expired" : "Genuine product",
+        expired ? "Registered by a verified manufacturer, but the expiry date has passed." : "Found on the blockchain and signed by a verified manufacturer.",
+        details + claimBox(secs));
+      $("btnClaim").onclick = () => claim(id, $("ccode").value);
+    }
+  }catch(e){
+    out.innerHTML = card("bad","Could not check",`${esc(e.shortMessage||e.message)}. Check the contract address and your connection.`);
+  }
+}
+function claimBox(secs){
+  return `<div class="claimbox"><label for="ccode">Bought it? Enter the claim code printed inside the packaging</label>
+    <div class="inline"><input id="ccode" class="mono" placeholder="XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false">
+    <button class="btn primary" id="btnClaim">${icon("coin")}Claim, earn 10 FPD</button></div>
+    <div id="claimmsg"></div>
+    <p class="note">Claiming needs MetaMask. It marks the item as yours, so anyone scanning a copy of this QR code later gets a warning. Checked in ${secs}s.</p></div>`;
+}
+async function claim(id, raw){
+  const code = normCode(raw||"");
+  if (code.length !== 12){ alert("The claim code has 12 letters and numbers, like 7KQ2-M9XD-4HTA."); return; }
+  const btn = $("btnClaim"); btn.disabled = true; btn.innerHTML = `<span class="spin"></span> Confirm in MetaMask…`;
+  try{
+    await connect();
+    const c = new ethers.Contract(CONFIG.CONTRACT_ADDRESS, ABI, signer);
+    const ok = await c.claimProduct.staticCall(id, code);   // dry run: free, shows the result before paying gas
+    if (!ok){
+      btn.disabled = false; btn.innerHTML = `${icon("coin")}Claim, earn 10 FPD`;
+      $("claimmsg").innerHTML = `<div class="banner" style="margin:12px 0 0;background:var(--badbg);border-color:var(--badline);color:var(--bad)"><b>Wrong claim code.</b> Check it again. If it is typed correctly, this box is probably a fake carrying a copied QR code.
+        <br><button class="btn ghost" id="btnReport" style="margin-top:10px">Record the failed attempt to warn other buyers</button></div>`;
+      $("btnReport").onclick = async () => { try{ const tx = await c.claimProduct(id, code); await tx.wait(); await verify(id); }catch(e){ alert(e.reason||e.shortMessage||e.message); } };
+      return;
+    }
+    const tx = await c.claimProduct(id, code); await tx.wait();
+    await verify(id);
+    const t = new ethers.Contract(await c.token(), ["function balanceOf(address) view returns (uint256)"], signer);
+    const bal = ethers.formatUnits(await t.balanceOf(me), 18);
+    $("vresult").insertAdjacentHTML("beforeend", `<div style="margin-top:14px">${card("ok","You earned 10 FPD",`Your FPD balance: ${esc(bal)}. To see it in MetaMask: Import tokens, then paste the token address ${esc(await c.token())}.`)}</div>`);
+  }catch(e){
+    btn.disabled = false; btn.innerHTML = `${icon("coin")}Claim, earn 10 FPD`;
+    alert(e.reason || e.shortMessage || e.message);
+  }
+}
+$("btnVerify").onclick = () => verify($("vid").value);
+$("vid").addEventListener("keydown", e => { if (e.key === "Enter") verify($("vid").value); });
+
+function useScan(text){
+  const m = String(text).match(/0x[0-9a-fA-F]{64}/);
+  if (!m){ $("vresult").innerHTML = card("bad","Fake or invalid","This QR code does not contain a product ID from this system."); return; }
+  $("vid").value = m[0]; verify(m[0]);
+}
+// ---- live camera ----
+let cam = null;
+async function stopCam(){ if (cam){ try{ await cam.stop(); }catch(_){} cam = null; } $("camwrap").classList.add("hidden"); }
+$("btnCam").onclick = async () => {
+  $("camwrap").classList.remove("hidden");
+  try{
+    cam = new Html5Qrcode("cam");
+    await cam.start({facingMode:"environment"}, {fps:10, qrbox:{width:240, height:240}}, async text => { await stopCam(); useScan(text); });
+  }catch(e){
+    await stopCam();
+    $("vresult").innerHTML = card("bad","Camera not available","Allow camera access, or open this page over https. You can also upload a photo of the QR code.");
+  }
+};
+$("btnCamStop").onclick = stopCam;
+// ---- upload a QR photo ----
+$("btnUpload").onclick = () => $("qrfile").click();
+$("qrfile").onchange = async e => {
+  const file = e.target.files && e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  $("vresult").innerHTML = loading("Reading the QR image…");
+  try{
+    const reader = new Html5Qrcode("reader");
+    const text = await reader.scanFile(file, false);
+    try{ reader.clear(); }catch(_){}
+    useScan(text);
+  }catch(err){
+    $("vresult").innerHTML = card("bad","Could not read the image","No QR code was found. Upload a clear picture of the QR code, or paste the product ID instead.");
+  }
+};
+
+// ---- wallet ----
+async function connect(){
+  if (signer) return;
+  if (!window.ethereum) throw new Error("MetaMask not found. Install it and reload the page.");
+  const provider = new ethers.BrowserProvider(window.ethereum);
+  await provider.send("eth_requestAccounts", []);
+  const net = await provider.getNetwork();
+  if (Number(net.chainId) !== CONFIG.CHAIN_ID){
+    await provider.send("wallet_switchEthereumChain", [{chainId:"0x"+CONFIG.CHAIN_ID.toString(16)}]);
+  }
+  signer = await new ethers.BrowserProvider(window.ethereum).getSigner();
+  me = await signer.getAddress();
+  $("acct").textContent = me;
+  try{
+    const c = new ethers.Contract(CONFIG.CONTRACT_ADDRESS, ABI, signer);
+    const ok = await c.isManufacturer(me);
+    $("makerline").textContent = ok ? "Approved manufacturer: " + await c.manufacturerName(me) : "This wallet is not an approved manufacturer.";
+  }catch(_){}
+}
+$("btnConnect").onclick = () => connect().catch(e => alert(e.shortMessage||e.message));
+
+// ---- register ----
+const verifyUrl = id => (CONFIG.PUBLIC_URL || location.href.split("#")[0]) + "#verify=" + id;
+function qrInto(el, text, size, fallback){
+  try{ new QRCode(el, {text, width:size, height:size, correctLevel:QRCode.CorrectLevel.M}); }
+  catch(_){ el.innerHTML = ""; new QRCode(el, {text:fallback || text, width:size, height:size, correctLevel:QRCode.CorrectLevel.M}); }
+}
+
+// A phone's own scanner shows whatever text is inside the QR, with no website needed.
+// So the QR holds a short readable summary first and the verify link last.
+// The summary is only a preview that anyone could copy: the blockchain check is the link.
+function qrPayload(id, d){
+  const enc = new TextEncoder(), bytes = s => enc.encode(s).length;
+  const tail = "\nVerify: " + verifyUrl(id);
+  const room = 208 - bytes(tail);                 // qrcode.js holds 213 bytes at this error-correction level (3 spare for non-ASCII)
+  if (room < 30) return verifyUrl(id);            // a very long link leaves no room: keep the link only
+  const f = { name: d.name, maker: d.maker || "", batch: (d.batch ? "Batch " + d.batch.slice(0, 16) + " #" + d.n : "Item #" + d.n), exp: d.expiry ? "Exp " + d.expiry : "" };
+  const join = () => [f.name, f.maker, f.batch, f.exp].filter(Boolean).join(" | ");
+  while (bytes(join()) > room){
+    const k = bytes(f.name) >= bytes(f.maker) ? "name" : "maker";   // shorten the longer of name and maker
+    if (f[k].length <= 4) return verifyUrl(id);
+    f[k] = f[k].slice(0, -1);
+  }
+  return join() + tail;
+}
+
+// ---- register: many different products, each with its own details ----
+const bytesOf = s => new TextEncoder().encode(s).length;
+let prodSeq = 0;
+function prodCard(v = {}){
+  const k = ++prodSeq, val = x => esc(x || "");
+  const cats = CATEGORIES.map((c, i) => `<option value="${i+1}"${Number(v.category) === i+1 ? " selected" : ""}>${esc(c)}</option>`).join("");
+  const el = document.createElement("div");
+  el.className = "prod"; el.dataset.k = k;
+  el.innerHTML = `<div class="prodhead"><h3><span class="pnum"></span><span class="ptitle">New product</span></h3>
+      <div class="ptools"><button type="button" class="tbtn dup" title="Copy this product's details into a new one">Duplicate</button><button type="button" class="tbtn del">Remove</button></div></div>
+    <div class="grid2">
+      <div class="field"><label>Product name</label><input data-f="name" maxlength="64" placeholder="e.g. Phone battery 5000 mAh" value="${val(v.name)}"></div>
+      <div class="field"><label>Category</label><select data-f="category"><option value="">Select a category…</option>${cats}</select></div>
+    </div>
+    <div class="grid3">
+      <div class="field"><label>Company code</label><input data-f="companyCode" maxlength="64" placeholder="e.g. BD-EX-1024" value="${val(v.companyCode)}"></div>
+      <div class="field"><label>Batch no. <small class="opt">(optional)</small></label><input data-f="batchNo" maxlength="64" placeholder="e.g. B-2026-07" value="${val(v.batchNo)}"></div>
+      <div class="field"><label>Number of items</label><input data-f="qty" type="number" min="1" max="200" value="${val(v.qty || 1)}"></div>
+      <div class="field"><label>Manufacture date <small class="opt">(optional)</small></label><input data-f="mfg" type="date" value="${val(v.mfg)}"></div>
+      <div class="field"><label>Expiry date <small class="opt">(optional)</small></label><input data-f="exp" type="date" value="${val(v.exp)}"></div>
+    </div>
+    <div class="ferr hidden"></div>`;
+  el.querySelector(".del").onclick = () => { el.remove(); renumber(); };
+  el.querySelector(".dup").onclick = () => { const c = prodCard(readProd(el).raw); el.after(c); renumber(); c.querySelector('[data-f="name"]').focus(); };
+  el.addEventListener("input", () => { clearErr(el); renumber(); });
+  el.addEventListener("change", () => renumber());
+  return el;
+}
+function readProd(el){
+  const g = f => el.querySelector(`[data-f="${f}"]`).value.trim();
+  const raw = { name: g("name"), category: g("category"), companyCode: g("companyCode"), batchNo: g("batchNo"), qty: g("qty"), mfg: g("mfg"), exp: g("exp") };
+  const info = { name: raw.name, category: Number(raw.category), companyCode: raw.companyCode, batchNo: raw.batchNo, mfgDay: toDay(raw.mfg), expiryDay: toDay(raw.exp) };
+  return { raw, info, qty: Math.floor(Number(raw.qty)) };
+}
+function checkProd(p){
+  const e = [];
+  if (!p.info.name) e.push(["name", "Enter the product name."]);
+  else if (bytesOf(p.info.name) > 64) e.push(["name", "Name is too long (max 64 bytes; Bangla letters count as 3)."]);
+  if (!p.info.category) e.push(["category", "Choose a category."]);
+  if (!p.info.companyCode) e.push(["companyCode", "Enter the company code."]);
+  else if (bytesOf(p.info.companyCode) > 64) e.push(["companyCode", "Company code is too long (max 64 bytes)."]);
+  if (bytesOf(p.info.batchNo) > 64) e.push(["batchNo", "Batch number is too long (max 64 bytes)."]);
+  if (!(p.qty >= 1 && p.qty <= 200)) e.push(["qty", "Number of items must be 1 to 200."]);
+  if (p.info.expiryDay && p.info.mfgDay && p.info.expiryDay < p.info.mfgDay) e.push(["exp", "Expiry date is before the manufacture date."]);
+  return e;
+}
+function clearErr(el){ el.classList.remove("err"); el.querySelectorAll(".bad").forEach(x => x.classList.remove("bad")); el.querySelector(".ferr").classList.add("hidden"); }
+function showErr(el, errs){
+  el.classList.add("err");
+  errs.forEach(([f]) => el.querySelector(`[data-f="${f}"]`).classList.add("bad"));
+  const box = el.querySelector(".ferr"); box.textContent = errs.map(x => x[1]).join(" "); box.classList.remove("hidden");
+}
+const prods = () => [...document.querySelectorAll("#plist .prod")];
+function renumber(){
+  const list = prods();
+  list.forEach((el, i) => {
+    el.querySelector(".pnum").textContent = i + 1;
+    const n = el.querySelector('[data-f="name"]').value.trim();
+    el.querySelector(".ptitle").textContent = n || "New product";
+    el.querySelector(".del").disabled = list.length === 1;
+  });
+  let items = 0, txs = 0;
+  list.forEach(el => { const q = Math.floor(Number(el.querySelector('[data-f="qty"]').value)) || 0; items += Math.max(q, 0); txs += q > 1 ? 2 : (q === 1 ? 1 : 0); });
+  $("psum").innerHTML = `<b>${list.length}</b> product${list.length === 1 ? "" : "s"} · <b>${items}</b> item${items === 1 ? "" : "s"} · about <b>${txs}</b> MetaMask confirmation${txs === 1 ? "" : "s"}`;
+}
+$("btnAddProd").onclick = () => {
+  const last = prods().at(-1), carry = last ? readProd(last).raw : {};
+  const c = prodCard({ category: carry.category, companyCode: carry.companyCode, mfg: carry.mfg });   // keep what is usually shared
+  $("plist").appendChild(c); renumber(); c.querySelector('[data-f="name"]').focus();
+};
+$("plist").appendChild(prodCard()); renumber();
+
+// labels and codes made in this session; kept until the CSV is saved
+const madeItems = []; let csvSaved = true;
+window.addEventListener("beforeunload", e => { if (!csvSaved){ e.preventDefault(); e.returnValue = ""; } });
+const safeName = s => s.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30) || "product";
+
+function renderLabels(note){
+  const groups = [];
+  madeItems.forEach((it, gi) => { let g = groups.find(x => x.key === it.group); if (!g){ g = { key: it.group, name: it.name, items: [] }; groups.push(g); } g.items.push({ ...it, gi }); });
+  const total = madeItems.length;
+  if (/^(file:|http:\/\/(localhost|127\.0\.0\.1))/.test(verifyUrl(""))) note = (note || "") + `<p class="note">This page is opened from your computer, so phones cannot open the QR link. Set <code>PUBLIC_URL</code> after hosting the page. The QR still works with this page’s own scanner.</p>`;
+  $("rresult").innerHTML = card("ok", `${total} item${total === 1 ? "" : "s"} registered on the blockchain`,
+    "Each item has its own QR code (outside the box) and secret claim code (inside the box). Save the CSV now: the claim codes cannot be shown again after you leave this page.",
+    `${note || ""}<div class="actions" style="margin-top:14px"><button class="btn primary" id="btnCsv">${icon("down")}Download CSV (all codes)</button><button class="btn dark" id="btnPrint">${icon("print")}Print labels</button><button class="btn ghost" id="btnPng">${icon("down")}Download all QR codes</button></div>
+    <div id="labels">${groups.map(g => `<div class="lgroup"><h4>${esc(g.name)}</h4><p class="note">${g.items.length} item${g.items.length === 1 ? "" : "s"}</p><div class="labels">${g.items.map(it => `<div class="label"><div class="lq" id="lq${it.gi}"></div><div class="lt"><b>${esc(it.name)}</b><span>Item #${it.n} · scan to verify</span><span class="mono">${short(it.id)}</span><button type="button" class="qrdl" data-i="${it.gi}">Download QR</button></div>
+      <div class="lc"><span>Claim code · print INSIDE the box</span><b class="mono">${showCode(it.code)}</b></div></div>`).join("")}</div></div>`).join("")}</div>`);
+  madeItems.forEach((it, gi) => qrInto($("lq"+gi), qrPayload(it.id, { name: it.name, maker: it.maker, batch: it.batch, n: it.n, expiry: it.expiry }), 318, verifyUrl(it.id)));
+  const dlQr = gi => { const cv = $("lq"+gi).querySelector("canvas"); if (!cv) return; const it = madeItems[gi]; const a = document.createElement("a"); a.download = `${safeName(it.name)}-item-${it.n}-qr.png`; a.href = cv.toDataURL("image/png"); document.body.appendChild(a); a.click(); a.remove(); };
+  document.querySelectorAll("#labels .qrdl").forEach(b => b.onclick = () => dlQr(Number(b.dataset.i)));
+  $("btnPng").onclick = async () => { for (let i = 0; i < madeItems.length; i++){ dlQr(i); await new Promise(r => setTimeout(r, 350)); } };
+  $("btnPrint").onclick = () => window.print();
+  $("btnCsv").onclick = () => {
+    const q = s => `"${String(s).replace(/"/g, '""')}"`;
+    const csv = "product,batch,item,product_id,claim_code,verify_url\n" + madeItems.map(it => [q(it.name), q(it.batch), it.n, it.id, showCode(it.code), verifyUrl(it.id)].join(",")).join("\n");
+    const a = document.createElement("a"); a.download = "products.csv"; a.href = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv" })); a.click();
+    csvSaved = true;
+  };
+}
+
+$("btnRegister").onclick = async () => {
+  const btn = $("btnRegister"), prog = $("rprogress");
+  const els = prods(); let bad = null;
+  const list = els.map(el => { clearErr(el); const p = readProd(el), e = checkProd(p); if (e.length){ showErr(el, e); bad = bad || el; } return { el, ...p }; });
+  if (bad){ bad.scrollIntoView({ behavior: "smooth", block: "center" }); prog.innerHTML = card("bad", "Check the highlighted products", "Fix the fields marked in red, then press Register again."); return; }
+  btn.disabled = true; $("btnAddProd").disabled = true;
+  prog.innerHTML = `<ul class="steps">${list.map((p, i) => `<li id="st${i}"><span class="pnum">${i+1}</span>${esc(p.info.name)} × ${p.qty}<span class="st">waiting</span></li>`).join("")}</ul>`;
+  const setSt = (i, cls, html) => { const li = $("st"+i); li.className = cls; li.querySelector(".st").innerHTML = html; };
+  let doneCount = 0, failMsg = "";
+  try{
+    await connect();
+    const c = new ethers.Contract(CONFIG.CONTRACT_ADDRESS, ABI, signer);
+    let makerName = ""; try{ makerName = await c.manufacturerName(me); }catch(_){}
+    for (let i = 0; i < list.length; i++){
+      const p = list[i], group = Date.now() + "-" + i;
+      const items = Array.from({ length: p.qty }, () => { const id = ethers.hexlify(ethers.randomBytes(32)), code = newCode(); return { id, code, hash: claimHash(id, code) }; });
+      try{
+        if (p.qty === 1){
+          setSt(i, "now", `<span class="spin"></span> confirm in MetaMask`);
+          const tx = await c.registerProduct(items[0].id, p.info, items[0].hash);
+          setSt(i, "now", `<span class="spin"></span> waiting for the block`);
+          await tx.wait();
+        } else {
+          setSt(i, "now", `<span class="spin"></span> 1 of 2: confirm details`);
+          const r1 = await (await c.createModel(p.info)).wait();
+          const ev = r1.logs.map(l => { try { return c.interface.parseLog(l); } catch { return null; } }).find(e => e && e.name === "ModelCreated");
+          setSt(i, "now", `<span class="spin"></span> 2 of 2: confirm ${p.qty} items`);
+          const tx2 = await c.registerItems(ev.args.modelId, items.map(x => x.id), items.map(x => x.hash));
+          setSt(i, "now", `<span class="spin"></span> waiting for the block`);
+          await tx2.wait();
+        }
+      }catch(e){
+        setSt(i, "fail", "not registered");
+        failMsg = (e.code === 4001 || e.code === "ACTION_REJECTED") ? "you cancelled it in MetaMask." : (e.reason || e.shortMessage || e.message); break;
+      }
+      items.forEach((x, n) => madeItems.push({ ...x, n: n + 1, group, name: p.info.name, batch: p.info.batchNo, expiry: p.raw.exp, maker: makerName }));
+      csvSaved = false; doneCount++;
+      setSt(i, "done", "✓ registered");
+      p.el.remove();
+    }
+  }catch(e){ failMsg = e.reason || e.shortMessage || e.message; }
+  if (!prods().length) $("plist").appendChild(prodCard());
+  renumber();
+  btn.disabled = false; $("btnAddProd").disabled = false;
+  const left = prods().length && failMsg;
+  const note = failMsg ? `<div class="banner" style="margin-top:14px;background:var(--badbg);border-color:var(--badline);color:var(--bad)"><b>Stopped:</b> ${esc(failMsg)}${doneCount ? `<br>The ${doneCount} product${doneCount === 1 ? "" : "s"} above ${doneCount === 1 ? "is" : "are"} registered. The rest ${left ? "are still in the form; press Register again to continue." : "were not registered."}` : ""}</div>` : "";
+  if (madeItems.length) renderLabels(note);
+  else $("rresult").innerHTML = card("bad", "Registration failed", esc(failMsg || "Nothing was registered."));
+  if (doneCount) $("rresult").scrollIntoView({ behavior: "smooth", block: "start" });
+};
+
+
+// open straight to verification when the QR link is scanned
+const m = location.hash.match(/verify=(0x[0-9a-fA-F]{64})/);
+if (m){ $("vid").value = m[1]; verify(m[1]); }
+</script>
+</body>
+</html>

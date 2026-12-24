@@ -1,0 +1,16 @@
+{
+  "name": "fake-product-detector",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Fake Product Detector v2: contracts, tests, benchmarks",
+  "scripts": {
+    "test": "node tests/run_all.js",
+    "latency": "node tests/sepolia_latency.js"
+  },
+  "dependencies": {
+    "@openzeppelin/contracts": "4.9.6",
+    "ethers": "6.7.0",
+    "ganache": "7.9.2",
+    "solc": "0.8.26"
+  }
+}
