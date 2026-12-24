@@ -1,0 +1,438 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage[caption=false,font=footnotesize]{subfig}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{xurl}
+\usepackage{balance}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{figs/}}
+\renewcommand{\topfraction}{0.92}\renewcommand{\dbltopfraction}{0.92}
+\renewcommand{\bottomfraction}{0.6}\renewcommand{\textfraction}{0.06}
+\renewcommand{\floatpagefraction}{0.85}\renewcommand{\dblfloatpagefraction}{0.85}
+\setcounter{topnumber}{3}\setcounter{dbltopnumber}{2}\setcounter{totalnumber}{5}
+
+% ---- deployed ProductRegistry v2 on Sepolia ----
+\newcommand{\registryaddress}{\url{0x311093Be0a621B397D68B998a3Dd05a3955F4Cbc}}
+
+\definecolor{codebg}{HTML}{F6F8FA}
+\lstdefinelanguage{Solidity}{
+  keywords={pragma,contract,function,returns,return,external,public,private,view,require,if,emit,event,struct,mapping,storage,calldata,memory,modifier,immutable,constant,uint8,uint16,uint32,uint40,uint256,bytes32,address,bool,string,true,false},
+  sensitive=true, comment=[l]{//}, string=[b]"}
+\lstset{language=Solidity, basicstyle=\ttfamily\scriptsize, keywordstyle=\bfseries\color[HTML]{1F5FA8},
+  commentstyle=\itshape\color[HTML]{666666}, backgroundcolor=\color{codebg}, frame=none, xleftmargin=2pt,
+  columns=fullflexible, breaklines=true, showstringspaces=false, aboveskip=4pt, belowskip=4pt}
+
+\makeatletter
+\newcommand{\linebreakand}{\end{@IEEEauthorhalign}\hfill\mbox{}\par\mbox{}\hfill\begin{@IEEEauthorhalign}}
+\makeatother
+\begin{document}
+
+\title{Fake Product Detector: A Blockchain-Based Product Authentication System with Secret-Claim Ownership and On-Chain Clone Evidence}
+
+\author{
+\IEEEauthorblockN{Md Jahidul Islam Shihab}
+\IEEEauthorblockA{ID: 20234103347}
+\and
+\IEEEauthorblockN{Abu Siam Murad}
+\IEEEauthorblockA{ID: 20234103348}
+\and
+\IEEEauthorblockN{Md Al Nasir Uddin Siam}
+\IEEEauthorblockA{ID: 20234103349}
+\and
+\IEEEauthorblockN{Hasibur Rahman}
+\IEEEauthorblockA{ID: 20234103358}
+\linebreakand
+\IEEEauthorblockA{\textit{Department of Computer Science and Engineering}\\
+\textit{Bangladesh University of Business and Technology (BUBT)}, Dhaka, Bangladesh\\[2pt]
+\small 20234103358@cse.bubt.edu.bd \quad siamxmansiam@gmail.com \quad muradsiam55@gmail.com \quad yesirhasib@gmail.com}
+}
+
+\maketitle
+
+% =====================================================================
+\begin{abstract}
+A printed QR code or serial number proves nothing once a counterfeiter has copied it: a centralized verification server answers ``valid'' for every copy, and its operator can silently edit or delete records. We present the \emph{Fake Product Detector}, an Ethereum application in which approved manufacturers register products through MetaMask and buyers verify them for free from a phone browser, without a wallet. Each item also carries a secret claim code printed inside its packaging, stored on-chain only as a Keccak-256 hash. The first buyer who proves the code becomes the on-chain owner, and every wrong-code attempt is recorded, so later scans of a copied QR code show a warning. Batch details are stored once and each item uses two storage slots. We evaluate the system with 20 automated tests, 10 attack scenarios against a centralized baseline and our first version, a Monte Carlo clone simulation, and gas and latency measurements up to 10{,}000 items on a local chain. Batch registration costs 48{,}154 gas per item, 66.5\% less than one transaction per item. In simulation, when only 10\% of buyers claim, 91.2\% of fake buyers are warned and no genuine buyer is locked out, whereas an open first-come claim locks out 89.8\% of genuine buyers. A deployment on the Sepolia testnet confirmed registration, wrong-code recording and claiming; there, a newer gas schedule that prices new storage higher made the same operations 2.4--4.3 times more expensive than on the local chain.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Blockchain, Ethereum, smart contracts, anti-counterfeiting, QR code, product authentication, clone detection
+\end{IEEEkeywords}
+
+% =====================================================================
+\section{Introduction}
+Counterfeit goods reach buyers in almost every product category. The OECD and EUIPO estimate that counterfeit goods accounted for about USD 467 billion of global trade in 2021~\cite{oecd2025}, and the World Health Organization estimates that at least one in ten medicines in low- and middle-income countries is substandard or falsified~\cite{who2024}. Fake phone batteries, chargers and medicines are not only a financial loss; they are a safety risk.
+
+The common consumer-facing defence is a label---hologram, serial number, barcode or QR code---that the buyer checks on the manufacturer's website. Such a label has two weaknesses. First, it is \emph{copyable}: once a counterfeiter obtains one genuine label, every copy passes the online check. Second, the check depends on a \emph{centralized} server whose operator can modify or delete records and whose outage stops all verification.
+
+Blockchains remove the second weakness: a smart contract on a public chain keeps records that no single party can alter, and any node can answer a query~\cite{nakamoto2008,buterin2014}. Many student and research prototypes therefore store product IDs on Ethereum and let buyers scan a QR code~\cite{anjum2022,gupta2023}. However, putting the ID on a blockchain does \emph{not} solve the first weakness: a copied QR code still points to a genuine on-chain record. Our first version (v1) had exactly this problem, and an open ``first scan claims it'' fix created a new one: whoever photographs a box in a shop can claim it before the real buyer.
+
+This paper describes the improved system (v2) and evaluates it against both a centralized baseline and v1. The novelty of our work is:
+\begin{itemize}
+\item \textbf{Secret-claim ownership:} a 60-bit claim code printed inside each package, stored on-chain only as $\mathrm{keccak256}(\mathit{id}\,\|\,\mathit{code})$, so photographing the outside QR code is not enough to take ownership.
+\item \textbf{On-chain clone evidence:} a wrong-code claim is \emph{recorded} instead of reverted, so a copied QR code is flagged even before the genuine buyer claims. In simulation this raises the share of warned fake buyers from 14.6\% to 91.2\% at a 10\% claim rate, with zero genuine buyers locked out.
+\item \textbf{Two-level storage for batches:} batch details are stored once and each item uses exactly two storage slots, reducing registration gas by 66.5\% at 200 items per transaction (measured on a local chain).
+\item \textbf{Verified manufacturer identity:} the displayed company name is bound by the system owner to the registering wallet, so an approved account cannot impersonate another brand.
+\item \textbf{A reproducible evaluation:} 20 functional tests, 10 attack scenarios against a centralized server and v1, a Monte Carlo clone simulation with an ablation, and gas/latency measurements up to 10{,}000 items, all generated by one command (\texttt{npm test}), plus a live run on the Sepolia testnet.
+\end{itemize}
+
+The rest of the paper presents the motivation (Section~\ref{sec:motivation}), related work (Section~\ref{sec:related}), the design (Section~\ref{sec:method}), the evaluation (Section~\ref{sec:eval}) and a discussion of the research questions and limitations (Section~\ref{sec:discussion}).
+
+% =====================================================================
+\section{Motivation Behind the Work}\label{sec:motivation}
+
+\subsection{Research Context}
+Anti-counterfeiting systems must answer two separate questions: \emph{is this record authentic?} and \emph{is this physical item the one the record describes?} Centralized verification answers the first only as long as the operator is honest and online. Blockchain-based systems answer it without trusting an operator, because records are signed by the registering wallet and replicated on every node. The second question---binding a physical item to a record---is harder. With cheap labels such as QR codes, the identifier can be copied freely, so the system must detect copies \emph{after the fact} from how the identifier is used. RFID research calls this trace-based clone detection~\cite{lehtonen2010}; ownership-based blockchain systems such as POMS~\cite{toyoda2017} follow the same idea. Most QR-code prototypes, however, stop at ``the ID exists on-chain''.
+
+We frame our work around four research questions:
+\begin{itemize}
+\item \textbf{RQ1:} Can a public-blockchain registry prevent record tampering and forged registrations that a centralized verification server cannot?
+\item \textbf{RQ2:} Can copied QR codes be detected using only cheap printed labels, \emph{without} harming the genuine buyer?
+\item \textbf{RQ3:} What does registration cost in gas, and does the cost or verification time grow with the number of registered products?
+\item \textbf{RQ4:} Is verification practical for ordinary buyers (phone browser, no wallet, acceptable delay)?
+\end{itemize}
+
+\subsection{Why Existing Approaches Fall Short}
+A centralized database cannot detect a serial number printed on thousands of fake boxes; every query returns ``valid''. Adding encryption or stronger passwords does not change this, and leaves one administrator able to edit, delete or forge records unnoticed. Moving the same verify-only logic onto a blockchain fixes tampering but not cloning. A small change---letting the first scanner ``claim'' the product---detects later copies, but our tests show it lets anyone who sees the box claim it first and lock out the real buyer (Table~\ref{tab:attacks}). A solution therefore needs a secret that is not visible on the outside of the box, plus a way to turn failed attempts into evidence.
+
+\subsection{Applications}
+\begin{itemize}
+\item \textbf{Medicines:} pharmacies and patients check batch, manufacture and expiry dates; expired items are flagged automatically (Fig.~\ref{fig:shots}d).
+\item \textbf{Electronics:} phone batteries and chargers, where fakes are a fire risk.
+\item \textbf{Cosmetics, food and fashion:} high-margin goods that are frequently copied.
+\item \textbf{Online marketplaces:} a seller can show a product ID and its on-chain claim status before sale.
+\item \textbf{Regulators and customs:} anyone can audit which approved manufacturer registered which batch, without access to a company database.
+\end{itemize}
+
+% =====================================================================
+\section{Related Work}\label{sec:related}
+\textbf{Ownership on blockchains.} Toyoda \emph{et al.}~\cite{toyoda2017} proposed POMS, which records the ownership history of RFID-tagged products on a blockchain so that a counterfeiter cannot prove possession of a genuine item in the post-supply chain. Our claim mechanism follows the same ownership principle but targets cheap printed QR labels and adds a hidden secret so that ownership cannot be taken by anyone who merely sees the label.
+
+\textbf{NFC/RFID with blockchain.} Alzahrani and Bulusu~\cite{alzahrani2018} combined NFC tags with a blockchain and a new consensus protocol to detect counterfeits along the supply chain. Yiu~\cite{yiu2021} decentralized an NFC-enabled anti-counterfeiting system on an enterprise blockchain. Tian~\cite{tian2016} used RFID and blockchain for agri-food traceability. These systems rely on tag hardware; our system uses only a printed QR code and a printed code, which costs almost nothing per item.
+
+\textbf{QR-code dApps.} Ma \emph{et al.}~\cite{ma2020} built a blockchain application that lets manufacturers sell genuine products without operating their own stores. Anjum and Dutta~\cite{anjum2022} presented an Ethereum dApp in which consumers scan a QR code to see distribution and ownership information. Gupta~\cite{gupta2023} implemented an Ethereum product identification system with MetaMask and Remix and evaluated it mainly by gas cost. These works show feasibility, but none of them quantifies what happens when the QR code itself is copied, and most register one product per transaction.
+
+\textbf{Clone detection.} Lehtonen~\cite{lehtonen2010} showed that cloned RFID tags can be detected from inconsistencies in their traces. Our failed-claim counter is a minimal on-chain trace: any wrong-code attempt against an ID is public evidence that the ID circulates outside its genuine package.
+
+\textbf{Surveys.} Saberi \emph{et al.}~\cite{saberi2019} review blockchain in supply chains and identify technical and organizational adoption barriers, several of which (cost, governance) reappear in our limitations.
+
+% =====================================================================
+\section{Proposed Methodology}\label{sec:method}
+
+\subsection{System Overview}
+Fig.~\ref{fig:arch} shows the architecture. Three roles interact with two contracts on the Sepolia testnet: the \emph{system owner} approves manufacturer wallets and records their company names; a \emph{manufacturer} registers batches through the web app and MetaMask; a \emph{buyer} scans the QR code with a phone. Verification is a read-only \texttt{eth\_call} sent to a public RPC endpoint, so it is free and needs no wallet; the page tries several endpoints in turn if one is down. Only claiming requires a wallet.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.86\textwidth]{fig_arch.pdf}
+\caption{System architecture. The QR code on the outside of the box holds a verification link with the 32-byte product ID and a short readable preview; the claim code inside the box is never stored in plain text.}
+\label{fig:arch}
+\end{figure*}
+
+\subsection{Smart Contracts}
+\textbf{ProductRegistry} (Solidity \texttt{\^{}0.8.0}) stores three mappings: approved makers (\texttt{wallet}$\rightarrow$\texttt{name}), \emph{models} (shared batch details) and \emph{items}. A model holds the product name, company code, batch number, category, manufacture and expiry dates (as day numbers) and the registering wallet; all small fields are packed into one 256-bit slot. An item occupies exactly two slots:
+\begin{lstlisting}
+struct Item {
+  bytes32 claimHash;    // slot 1: keccak256(id, code)
+  address claimedBy;    // slot 2: 160 bits
+  uint40  claimedAt;    //          40
+  uint32  modelId;      //          32 (0 = no item)
+  uint16  serial;       //          16
+  uint8   failedClaims; //           8  -> 256 bits
+}
+\end{lstlisting}
+The manufacturer calls \texttt{createModel} once per batch and \texttt{registerItems(modelId, ids, claimHashes)} for up to 200 items; \texttt{registerProduct} does both for a single item. Product IDs are 32 random bytes generated in the browser, so they cannot be guessed. The contract rejects unapproved wallets, duplicate IDs, empty or over-long text (64 bytes), invalid categories and expiry dates before manufacture.
+
+\textbf{FPDToken} is an ERC-20 token~\cite{eip20} built on OpenZeppelin with a hard cap of 10 million FPD. Its minter can be set only once (to the registry), so the owner cannot later mint arbitrarily. A successful claim mints 10 FPD to the buyer as an incentive to claim.
+
+\subsection{Claim and Clone-Evidence Protocol}
+Fig.~\ref{fig:claimflow} shows the verification logic. At registration the browser generates, for each item, a product ID and a 12-character claim code (Crockford Base32, 60 random bits). Only $h=\mathrm{keccak256}(\mathit{id}\,\|\,\mathit{code})$ is sent to the chain; the code is printed on a label for the inside of the package. Binding $h$ to the ID prevents reusing one code for several items.
+
+When a buyer calls \texttt{claimProduct(id, code)}:
+\begin{lstlisting}
+if (keccak256(abi.encodePacked(id, code)) != it.claimHash) {
+    if (it.failedClaims < 255) it.failedClaims += 1;
+    emit ClaimFailed(id, msg.sender, it.failedClaims);
+    return false;          // recorded, not reverted
+}
+it.claimedBy = msg.sender; // genuine buyer now owns it
+token.mint(msg.sender, CLAIM_REWARD);
+\end{lstlisting}
+The registering wallet itself cannot claim. Verification then returns one of five states: \emph{fake} (unknown ID), \emph{genuine}, \emph{genuine but expired}, \emph{caution} (wrong codes were entered before; the genuine holder can still claim) and \emph{warning} (already claimed by someone else, so this QR code is most likely a copy). The web app first runs the claim as a free \texttt{staticCall}; if the code is wrong, it tells the buyer and offers to record the failed attempt.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.78\columnwidth]{fig_claimflow.pdf}
+\caption{Verification and claim logic for one scan.}
+\label{fig:claimflow}
+\end{figure}
+
+\subsection{Web Application}
+The front end is a single HTML page (HTML, CSS, JavaScript, ethers.js~6.7). The \emph{Verify} tab scans with the phone camera (html5-qrcode), reads an uploaded photo, or accepts a pasted ID. The \emph{Register} tab connects MetaMask, shows whether the wallet is approved and under which company name, lets the manufacturer enter several different products in one form, each with its own details and quantity (1--200 items), registers them one after another (one transaction for a single item, two for a batch), and produces printable labels (QR outside, claim code inside), one PNG file per QR code and a CSV file with all claim codes. The QR code holds a short readable preview (name, maker, batch, expiry) followed by the verification link, so a phone scanner shows the basic details at once, even without internet, and the link opens the page for the blockchain check. The preview is only a convenience that a counterfeiter could copy or change, so the page never trusts it: the verdict comes from the chain alone, and the QR never contains the claim code. Fig.~\ref{fig:qrpreview} shows a label from the Sepolia run.
+
+\begin{figure}[!t]
+\centering
+\begin{tabular}{@{}c@{\hspace{8pt}}c@{}}
+\raisebox{-0.5\height}{\includegraphics[width=0.30\columnwidth]{sep_qr_fan.png}} &
+\raisebox{-0.5\height}{\fbox{\parbox{0.56\columnwidth}{\ttfamily\scriptsize SpeedStar\_Fan | Hasib LTD |\\ Batch 01 \#1 | Exp 2030-12-15\\[4pt] Verify: http://127.0.0.1:5500/\\ index.html\#verify=\\ 0xc34ed4a2\ldots3d88}}}\\[16pt]
+\footnotesize (a) QR code & \footnotesize (b) Text inside the QR code
+\end{tabular}
+\caption{QR code generated for one item in the Sepolia run and the text it contains (decoded with OpenCV). A phone scanner shows this text without a network connection, and the link opens the blockchain check. In this run the page was served from the developer's computer, so the link points to 127.0.0.1; a hosted page sets \texttt{PUBLIC\_URL} instead.}
+\label{fig:qrpreview}
+\end{figure}
+
+% =====================================================================
+\section{Evaluation and Findings}\label{sec:eval}
+Table~\ref{tab:roadmap} links each research question to the experiment and the metric used to answer it.
+
+\begin{table}[!t]
+\caption{Research questions, experiments and metrics}
+\label{tab:roadmap}
+\centering\footnotesize
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.8cm}>{\raggedright\arraybackslash}p{3.9cm}>{\raggedright\arraybackslash}p{3.0cm}@{}}
+\toprule
+\textbf{RQ} & \textbf{Experiment} & \textbf{Metric}\\
+\midrule
+RQ1 & 10 attack scenarios on 3 systems (Table~\ref{tab:attacks}) & attacks blocked\\
+RQ2 & Monte Carlo clone simulation (Fig.~\ref{fig:clonesim}); live wrong-code test on Sepolia (Section~\ref{sec:sepolia}) & fake buyers warned; genuine buyers locked out\\
+RQ3 & Gas, batch and scale tests (Table~\ref{tab:gas}, Figs.~\ref{fig:batch} and~\ref{fig:scale}); Sepolia gas (Table~\ref{tab:sepolia}) & gas per operation and per item; verification time\\
+RQ4 & Latency test (Fig.~\ref{fig:latency}); app on Sepolia (Fig.~\ref{fig:sepolia}) & median time; wallet needed or not\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Experimental Setup}
+\textbf{Tools and platform.} Solidity compiler 0.8.26 (optimizer on, 200 runs, EVM target Paris), OpenZeppelin Contracts 4.9.6, ethers.js 6.7.0, Ganache 7.9.2 local chain with Shanghai rules, Node.js 22, Python 3 for simulation and charts, Chromium (Playwright) for screenshots. Benchmarks run on this local chain so that they are repeatable without test ETH. Its gas schedule is the one in force before Sepolia's Glamsterdam upgrade (Section~\ref{sec:sepolia}). The main scenario was repeated on the live Sepolia testnet through Remix IDE and MetaMask (registry \registryaddress).
+
+\textbf{Benchmark cases.} (i) \emph{Centralized baseline}: a Node.js HTTP verification server with an in-memory database and an admin API key, representing a typical ``scan to verify'' service; (ii) \emph{v1}: our original contract (one record per product, free-text manufacturer, open claim without secret, uncapped token); (iii) \emph{v2}: the proposed system. For the clone simulation we also evaluate an ablation, \emph{v2 without the failed-claim record}.
+
+\textbf{Parameters.} Product name ``Phone Battery 5000mAh'', category Electronics, 30 test accounts. Batch sizes 1--200; registry sizes 100, 1{,}000, 5{,}000 and 10{,}000 items; 200 verification requests per latency measurement; 1{,}000 random IDs for the false-positive test. Simulation: $K=100$ copies of one QR code, claim probability $p\in[0,1]$, 4{,}000 trials per point, fixed random seed.
+
+\subsection{Functional Correctness}
+All 20 automated tests pass. They cover correct storage and retrieval of all fields, dates, verified names, 50-item batches with correct serial numbers, rejection of unapproved wallets, foreign models, duplicates, bad categories, reversed dates and over-long names, wrong-code claims (recorded, no reward), manufacturer self-claims, double claims, removed manufacturers and the one-time minter. One changed character in an ID and 1{,}000 random IDs all verify as fake, so there were no false ``genuine'' results. This is expected: a random 256-bit ID collides with a registered one with negligible probability.
+
+\begin{figure*}[!t]
+\centering
+\subfloat[Genuine (QR photo upload)]{\includegraphics[height=4.3cm]{shot_01_genuine.jpg}}\hfil
+\subfloat[Fake / unregistered ID]{\includegraphics[height=4.3cm]{shot_02_fake.jpg}}\hfil
+\subfloat[Copied QR: claimed earlier]{\includegraphics[height=4.3cm]{shot_03_claimed_warning.jpg}}\hfil
+\subfloat[Expired medicine]{\includegraphics[height=4.3cm]{shot_04_expired.jpg}}\\
+\subfloat[Wrong code recorded]{\includegraphics[height=4.3cm]{shot_05b_failed_claim_warning.jpg}}\hfil
+\subfloat[Claimed with the right code]{\includegraphics[height=4.3cm]{shot_05_claimed_by_you.jpg}}\hfil
+\subfloat[Batch of 6 registered, labels]{\includegraphics[height=4.3cm]{shot_07_register_batch.jpg}}\hfil
+\subfloat[Phone view]{\includegraphics[height=4.3cm]{shot_08_mobile_genuine.jpg}}
+\caption{Snapshots of the running system on a local chain. (a) was verified by uploading a photo of the QR code. In (e) a wrong code was entered once; the real buyer then claimed successfully in (f). The batch of six in (g) cost 442{,}163 gas in two transactions (73{,}694 per item).}
+\label{fig:shots}
+\end{figure*}
+
+\subsection{Security: Attack Scenarios}
+Table~\ref{tab:attacks} lists ten attacks, each executed by the test script against all three systems. The centralized server fails every integrity attack: an administrator can change the expiry date of a medicine record or delete a genuine product without trace, a leaked API key creates ``genuine'' fakes, and an outage stops verification. Both blockchain versions block these attacks because the contract has no edit or delete function and only approved wallets can write. The systems differ in how they handle copies. With a cloned QR code, the centralized server flags 0 of 100 fakes, while both blockchain versions flag 100 of 100 once the genuine buyer has claimed. Before that point, v1 lets whoever claims first---a fake buyer or a shop visitor with a photo---become the owner and lock out the real buyer; v2 rejects them because they do not have the inside code, and records the attempt.
+
+\begin{table*}[!t]
+\caption{Attack scenarios executed by the test script (\texttt{results.md}, section B)}
+\label{tab:attacks}
+\centering
+\footnotesize\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{@{}p{5.3cm}p{3.5cm}p{3.6cm}p{4.3cm}@{}}
+\toprule
+\textbf{Attack} & \textbf{Centralized server} & \textbf{Blockchain v1} & \textbf{Blockchain v2 (this work)}\\
+\midrule
+Insider silently edits a stored record & Succeeds, no trace & Impossible (no edit function) & Impossible (no edit function)\\
+Insider deletes a record & Succeeds; genuine item shows ``fake'' & Impossible & Impossible\\
+Leaked API key / unapproved wallet adds a fake record & Succeeds, looks genuine & Rejected & Rejected\\
+Approved registrant claims to be another brand & Possible (free text) & Possible (free text) & Blocked (name fixed per wallet)\\
+One genuine QR copied onto 100 fakes, after real buyer claims & 0/100 fakes flagged & 100/100 flagged & 100/100 flagged\\
+Fake buyer claims before the real buyer (QR copied from photo) & Not applicable & Fake buyer becomes owner; real buyer locked out & Claim fails and is recorded; real buyer can still claim\\
+Shop visitor photographs QR and claims first & Not applicable & Succeeds & Blocked (needs inside code)\\
+Manufacturer claims own products to farm FPD & Not applicable & Succeeds & Blocked from registering wallet\\
+Verification server goes offline & Verification impossible & Any node/RPC answers & Any node/RPC answers (fallback RPCs)\\
+Owner re-points minter and prints coins & Not applicable & Succeeds (no cap) & Blocked (minter set once, 10\,M cap)\\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Clone-Attack Simulation}
+Table~\ref{tab:attacks} tests single events. To measure detection in a market, we simulated a counterfeiter who copies the QR code of one genuine item onto $K=100$ fake boxes. The 101 items are sold in random order; every buyer scans immediately and, with probability $p$, also tries to claim. Fig.~\ref{fig:clonesim} shows the results.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.82\textwidth]{fig_clone_sim.pdf}
+\caption{Cloned-QR simulation ($K=100$ fakes per genuine item, 4{,}000 trials per point). Left: share of fake buyers who see a warning. Right: share of genuine buyers who find their item already owned by someone else. v2 warns as many fake buyers as v1's open claim but never locks out the genuine buyer.}
+\label{fig:clonesim}
+\end{figure*}
+
+\textbf{Centralized / verify-only} warns nobody at any $p$, because it has no state that changes when an ID is used.
+
+\textbf{v1 (open claim)} warns 90.0\% of fake buyers at $p=0.1$, but only because the \emph{first} buyer to claim---usually a fake buyer, since 100 of the 101 buyers hold fakes---becomes the owner. As a result the genuine buyer is locked out in 89.8\% of trials at $p=0.1$ and 99.2\% at $p=1$. The detection is real, but it punishes the wrong person.
+
+\textbf{v2 without the failed-claim record} (ablation) never locks out the genuine buyer, but fake buyers are warned only when they themselves try to claim, or after the genuine buyer has claimed: 14.6\% at $p=0.1$, 62.7\% at $p=0.5$.
+
+\textbf{v2 (proposed)} warns 81.3\% of fake buyers at $p=0.05$, 91.2\% at $p=0.1$ and 99.0\% at $p=0.5$, with 0\% genuine lock-outs at every $p$. The reason is that the first fake buyer who tries to claim leaves a permanent record, and every later scan of that ID shows a caution. The cost is that a genuine buyer who arrives after a failed attempt also sees the caution (90.3\% of trials at $p=0.1$); unlike in v1, they can still claim with their code, which then resolves the case.
+
+Fig.~\ref{fig:clonek} varies the number of copies at $p=0.1$. Detection by v2 \emph{increases} with $K$ (29.8\% at $K=5$, 91.2\% at $K=100$, 96.5\% at $K=250$) because more copies mean more claim attempts and earlier evidence. Large-scale counterfeiting is therefore the case the system handles best. Without the record, detection stays flat at about 14--15\%, the probability that a buyer tries to claim.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig_clone_k.pdf}
+\caption{Share of fake buyers warned versus the number of copies of one QR code ($p=0.1$).}
+\label{fig:clonek}
+\end{figure}
+
+\subsection{Gas Cost}
+Table~\ref{tab:gas} and Fig.~\ref{fig:gasops} compare per-operation gas. A single registration in v2 costs 178{,}161 gas, 24\% more than v1 (143{,}699), because it writes a model \emph{and} an item, including the 32-byte claim hash. Claiming is 16\% cheaper in v2 (69{,}278 vs 82{,}535), because claim state shares one slot with the item's model ID and serial. Verification is a free read-only call in both versions.
+
+\begin{table}[!t]
+\caption{Gas per operation (optimizer on)}
+\label{tab:gas}
+\centering
+\footnotesize
+\begin{tabular}{@{}lrr@{}}
+\toprule
+\textbf{Operation} & \textbf{v1} & \textbf{v2}\\
+\midrule
+Deploy ProductRegistry & 955{,}136 & 1{,}646{,}472\\
+Deploy FPDToken & 832{,}085 & 916{,}285\\
+Register 1 product & 143{,}699 & 178{,}161\\
+Create model (once per batch) & -- & 125{,}779\\
+Add 1 item to existing model & -- & 79{,}561\\
+Item in a 200-item batch (per item) & -- & 48{,}154\\
+Claim (first-time claimer) & 82{,}535 & 69{,}278\\
+Verify genuine (free \texttt{eth\_call}) & 39{,}583 & 42{,}510\\
+Verify fake (free \texttt{eth\_call}) & 25{,}666 & 25{,}834\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig_gas_ops.pdf}
+\caption{Gas per operation, v1 vs v2. v2 pays more for a single registration but less for claims and far less per item in batches (Fig.~\ref{fig:batch}).}
+\label{fig:gasops}
+\end{figure}
+
+Fig.~\ref{fig:batch} shows the effect of batching. A one-item batch costs more than v1 (205{,}340 gas, two transactions), but the model cost is shared quickly: 63{,}163 gas per item at 10 items (56.0\% saving), 50{,}525 at 50 and 48{,}154 at 200 (66.5\% saving). The per-item cost approaches the price of two new storage slots (about $2\times 22{,}100$ gas~\cite{wood2014}) plus the event and loop overhead. On the local chain a 200-item transaction uses 9.63 million gas, below the 16{,}777{,}216 per-transaction cap introduced by EIP-7825~\cite{eip7825}; this is why the contract limits batches to 200 items. Under EIP-8037, which is active on Sepolia, that cap applies only to execution gas, while the gas for new storage is metered separately~\cite{eip8037}; we did not test a 200-item batch on Sepolia. For scale, under the local gas rules and a gas price of 1 gwei, registering 1{,}000 items in batches would cost about 0.048 ETH, compared with 0.144 ETH in v1.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig_batch_gas.pdf}
+\caption{Gas per item versus batch size. v1 needs one transaction per item; v2 stores batch details once.}
+\label{fig:batch}
+\end{figure}
+
+Fig.~\ref{fig:namelen} explains why text fields are capped. Names of up to 31 bytes fit in one storage slot (178{,}017--178{,}293 gas). At 32 bytes, Solidity stores the string length separately and the data in further slots, so the cost jumps by about 22{,}000 gas per extra 32-byte slot. In v1, a 5\,KB name was accepted and cost 3.77 million gas; v2 rejects anything over 64 bytes.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig_namelen.pdf}
+\caption{Registration gas versus product name length. Each new 32-byte storage slot adds about 22{,}000 gas.}
+\label{fig:namelen}
+\end{figure}
+
+\subsection{Scalability}
+We filled one registry with up to 10{,}000 items (in 200-item batches) and measured the next operations (Fig.~\ref{fig:scale}). Adding an item cost 79{,}561 gas and claiming 69{,}278 gas at every size, and the median verification time stayed between 21.0 and 23.2\,ms. This is a property of the design: items live in a hash-based \texttt{mapping}, so every read or write touches a fixed number of slots, independent of how many products exist. There is no loop over products anywhere in the contract.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.8\textwidth]{fig_scale.pdf}
+\caption{Cost and verification time when the registry already contains 100 to 10{,}000 items: both stay flat.}
+\label{fig:scale}
+\end{figure*}
+
+\subsection{Verification Latency and Usability}
+On the same machine, the centralized server answered in 0.37\,ms (median) and the local Ethereum node in 25.2\,ms (Fig.~\ref{fig:latency}). The centralized server is faster because it performs a single in-memory lookup, whereas the node runs the contract in the EVM and returns ABI-encoded data through JSON-RPC. Both are far below what a person notices. In the browser the page reported 0.04--0.07\,s per check on the local chain (Fig.~\ref{fig:shots}). On Sepolia, where the page queries a public RPC endpoint over the internet, it reported 0.23\,s for each of the two checks shown in Fig.~\ref{fig:sepolia}; these are single observations, not a benchmark (the script \texttt{npm run latency} measures this systematically).
+
+For usability, verifying needs no wallet, account or app: the QR link opens the page and the result appears automatically. The page also decoded an uploaded QR photo correctly (Fig.~\ref{fig:shots}a) and rendered correctly on a 390-pixel phone screen (Fig.~\ref{fig:shots}h).
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig_latency.pdf}
+\caption{Verification time over HTTP on the same machine (200 requests each, boxes show quartiles).}
+\label{fig:latency}
+\end{figure}
+
+\subsection{Live Deployment on Sepolia}\label{sec:sepolia}
+We deployed FPDToken and ProductRegistry on the Sepolia testnet with Remix and MetaMask (registry \registryaddress) and repeated the main scenario with separate wallets. The manufacturer wallet registered three items of two products. A second wallet entered a wrong claim code for one item and chose to record the attempt; the same wallet also claimed another item with its correct code. All transactions succeeded and behaved as on the local chain (Fig.~\ref{fig:sepolia}). The wrong-code transaction emitted one \texttt{ClaimFailed} event, whose first topic is the Keccak-256 hash of the event signature \texttt{ClaimFailed(bytes32,\allowbreak address,\allowbreak uint8)} and whose data field is 1, and the page then showed the caution state for that item. The correct claim minted 10 FPD to the claiming wallet, and the page showed the item as owned by that wallet. Verification in the page used a public RPC endpoint and no wallet.
+
+\begin{table}[!t]
+\caption{Gas on Sepolia versus a fresh local deployment}
+\label{tab:sepolia}
+\centering\footnotesize
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+\textbf{Operation} & \textbf{New} & \textbf{Local} & \textbf{Local} & \textbf{Sepolia}\\
+ & \textbf{slots} & & \textbf{+ EIP-8037} & \textbf{(measured)}\\
+\midrule
+Register 1 product (first) & 8 & 212{,}107 & 835{,}467 & 913{,}773\\
+Claim (new token holder) & 1 & 69{,}252 & 147{,}172 & 168{,}403\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The gas used on Sepolia was much higher than on the local chain (Table~\ref{tab:sepolia}): 913{,}773 instead of 212{,}107 for a single registration and 168{,}403 instead of 69{,}252 for a claim. The reason is Sepolia's Glamsterdam upgrade~\cite{alchemy2026}. Its EIP-8037 charges 64 state bytes at 1{,}530 gas each, that is 97{,}920 gas, for every storage slot that goes from zero to non-zero, instead of 20{,}000~\cite{eip8037}. We counted these new slots locally with a transaction trace. A registration writes six (four for the model, two for the item), plus the model and item counters when it is the first registration on a contract. A claim by a wallet that holds no FPD yet writes one, its token balance. Adding $77{,}920$ gas per new slot to the local figures gives the third column. The Sepolia registration matches the eight-slot case, and with six slots the estimate would be far lower (about 645{,}000 gas), which suggests this was the first registration on the contract. The remaining 9--14\% is consistent with EIP-8038, which also raises the cost of reading and writing existing state~\cite{eip8038}, and with possible differences in Remix's compiler settings; we did not separate these two effects. At the gas price paid (about 1.5 gwei), the registration cost 0.00137 test ETH and the claim 0.00025 test ETH.
+
+Two consequences follow. First, the absolute gas figures in the previous subsections were measured under the older rules and understate current Sepolia costs. Second, because new storage now dominates the cost, keeping each item to two slots and storing batch details once matters even more; however, we did not repeat the batch and scaling measurements on Sepolia, so the 66.5\% saving is a local result.
+
+\begin{figure*}[!t]
+\centering
+\subfloat[Register transaction (913{,}773 gas)]{\includegraphics[height=4.6cm]{sep_register.jpg}}\hfill
+\subfloat[Claim transaction: 10 FPD minted to the buyer]{\includegraphics[height=4.6cm]{sep_claim.jpg}}\\[4pt]
+\subfloat[Event log of the wrong-code transaction: \texttt{ClaimFailed}, data $=1$]{\includegraphics[width=0.75\textwidth]{sep_claimfailed.jpg}}\\[4pt]
+\subfloat[Page after the claim: owned by this wallet]{\includegraphics[height=5.6cm]{sep_app_claimed.jpg}}\hspace{1.5cm}
+\subfloat[Page for the item with the recorded wrong code]{\includegraphics[height=5.6cm]{sep_app_caution.jpg}}
+\caption{The live run on Sepolia: explorer pages for the registry transactions (a--c) and the web app reading the same items through a public RPC endpoint (d, e).}
+\label{fig:sepolia}
+\end{figure*}
+
+% =====================================================================
+\section{Discussion}\label{sec:discussion}
+
+\subsection{Relation to Existing Literature}
+Our results \emph{agree} with prior blockchain anti-counterfeiting work~\cite{ma2020,anjum2022,gupta2023} that a smart-contract registry removes the single point of control and failure of centralized verification (Table~\ref{tab:attacks}). They \emph{differ} from typical QR-code prototypes in showing that an on-chain record alone does not detect copied QR codes: our verify-only baseline warned 0\% of fake buyers in every simulated setting. We \emph{extend} the ownership idea of POMS~\cite{toyoda2017} to cheap printed labels by adding a hidden claim secret, and we connect it to trace-based clone detection~\cite{lehtonen2010} through the on-chain failed-claim counter. Compared with gas-only evaluations such as~\cite{gupta2023}, we also measure detection rates, harm to genuine buyers, batch amortization and scaling.
+
+\subsection{Answers to the Research Questions}
+\textbf{RQ1 (tampering and forgery):} Yes. Every insider edit, deletion, forged registration and brand impersonation that succeeded against the centralized server was rejected by v2 (Table~\ref{tab:attacks}), because the contract exposes no edit or delete function and accepts writes only from owner-approved wallets.
+
+\textbf{RQ2 (copied QR codes):} Yes, with printed labels only, in simulation; the recording of a wrong code and the resulting caution were also confirmed on Sepolia. With the secret claim code and the failed-claim record, 91.2\% of fake buyers are warned when only 10\% of buyers try to claim, and no genuine buyer loses ownership (Fig.~\ref{fig:clonesim}). The ablation shows that the record is responsible for most of this gain (14.6\% without it).
+
+\textbf{RQ3 (cost and scaling):} Batch registration costs 48{,}154 gas per item, 66.5\% less than v1, and both gas and verification time are constant from 100 to 10{,}000 items (Figs.~\ref{fig:batch} and~\ref{fig:scale}). These figures use the local chain's gas rules; on Sepolia, after its state-creation repricing, a single registration cost 4.3 times and a claim 2.4 times as much gas (Table~\ref{tab:sepolia}).
+
+\textbf{RQ4 (practicality):} Verification is free, needs no wallet, works from a phone camera or photo, and takes tens of milliseconds plus network delay (Fig.~\ref{fig:latency}); on Sepolia the page reported 0.23\,s per check through a public RPC endpoint. Claiming requires MetaMask, which is the main usability cost.
+
+\subsection{Limitations}
+\begin{itemize}
+\item \textbf{Inside code can be copied too.} If a counterfeiter buys a genuine item and copies both the QR code and the inside code, v2 behaves like v1 for that one item (Fig.~\ref{fig:clonesim}, ``= v2 if inside code copied''). The attack then costs one genuine purchase per QR family, and the first claim still exposes all other copies.
+\item \textbf{The caution can be triggered on purpose.} Anyone can send wrong codes for a genuine ID and make it show a caution. This costs the attacker gas, cannot take ownership, and disappears in practice once the owner claims, but it is a nuisance attack.
+\item \textbf{Front-running.} A claim transaction reveals the code in the public mempool; an observer could copy it into a faster transaction. A commit--reveal claim would fix this at the cost of a second transaction.
+\item \textbf{The owner is a trusted party.} One owner wallet approves manufacturers. Records cannot be changed, but onboarding is centralized; a multi-signature wallet or a regulator-run registry would reduce this trust.
+\item \textbf{Reward farming.} The registering wallet cannot claim its own items, but a manufacturer could claim with a second wallet. The reward should be small or removed in production.
+\item \textbf{Simulation assumptions.} The clone simulation assumes buyers scan right after purchase and claim independently with probability $p$. Real behaviour (late scans, shared phones) will differ, so the numbers show trends rather than field results.
+\item \textbf{The QR preview is not proof.} The readable text in the QR code (name, maker, batch, expiry) can be copied or changed by anyone. The page never trusts it and never shows ``genuine'' from it; only the blockchain answer reached through the link counts.
+\item \textbf{Length of the claim code.} The 12-character code carries 60 bits. Because its hash is public, an attacker could try to guess it offline, which takes about $2^{59}$ hash evaluations on average: expensive, but not impossible for a well-funded attacker. For high-value goods the code can be made longer, for example 16 characters (80 bits).
+\item \textbf{Physical authenticity.} The chain proves what was registered and who claimed it, not that the physical item is real. A dishonest manufacturer, or a genuine label moved onto a fake item before the first claim, cannot be detected by the contract alone (the oracle problem).
+\item \textbf{Test network and measurement scope.} Benchmarks, scaling and latency figures come from a local chain whose gas rules predate Sepolia's Glamsterdam upgrade. On Sepolia we ran only the main scenario (three items, one claim, one recorded wrong code) and recorded two gas figures and two page timings; deployment gas, batch costs and systematic latency were not measured there. Gas numbers also depend on compiler settings; Remix compiles without the optimizer by default, which raises them.
+\end{itemize}
+
+% =====================================================================
+\section{Conclusion and Future Work}
+We built and evaluated the Fake Product Detector, an Ethereum dApp in which approved manufacturers register products and buyers verify them for free from a phone. Beyond immutable records, the system uses a hidden claim code and on-chain records of failed claims to detect copied QR codes without locking out genuine buyers, and a two-level storage layout that cuts registration gas by 66.5\% in batches. Automated tests, ten attack scenarios, a clone simulation and scaling measurements to 10{,}000 items support these results, and a live run on Sepolia confirmed registration, wrong-code recording and claiming. The Sepolia run also showed that Ethereum's new state-creation pricing raises the cost of every new storage slot about fivefold, which makes compact storage layouts such as ours more important.
+
+Future work includes: repeating the batch, scaling and latency measurements on Sepolia under the new gas rules; a commit--reveal claim to stop front-running; transfer of ownership for resale (seller to buyer); multi-signature governance for manufacturer approval; deployment on a low-fee Ethereum layer-2 network to reduce registration cost; tamper-evident or NFC labels for high-value goods; and a field study with real buyers to replace the simulated claim behaviour with measured data.
+
+\section*{Acknowledgment}
+We thank our course supervisor, Saimoon Al Farshi Oman, Lecturer, Department of CSE, BUBT, for guidance throughout the project.
+
+\section*{Work Distribution}
+\noindent Md Jahidul Islam Shihab: Solidity smart contracts and testnet deployment. Abu Siam Murad: front-end web design. Md Al Nasir Uddin Siam: ethers.js integration, MetaMask and QR generation. Hasibur Rahman: system testing, gas analysis and report documentation.
+
+\bibliographystyle{IEEEtran}
+\IEEEtriggeratref{17}
+\bibliography{references}
+
+\end{document}
