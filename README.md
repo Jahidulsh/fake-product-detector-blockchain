@@ -1,49 +1,55 @@
-# Fake Product Detector v2
+# Fake Product Detector
 
-Blockchain product authentication with secret claim codes and on-chain clone evidence.
+A blockchain system that helps buyers check whether a product is genuine. The buyer scans a QR code on the box, then claims the product with a secret code printed inside it.
 
+Team university project (BUBT), 2026.
+
+**Team of 4:** Md. Jahidul Islam Shihab (first-listed author), Abu Siam Murad, Md. Al Nasir Uddin Siam, Hasibur Rahman
+
+**My part (Md. Jahidul Islam Shihab):** the Solidity smart contracts and their deployment to the Sepolia test network.
+
+## Results
+
+| Measure | Result |
+| :-- | :-- |
+| Contract tests | 20 of 20 passed |
+| Attack scenarios | 10, compared with a central server and the first contract version |
+| Cost per item in batches of 200 | 48,154 gas, 66.5% lower than 143,699 gas in version 1 |
+| Checking a product | Free, because it only reads the chain |
+
+A single registration costs more in this version than in version 1. The saving comes from registering items in batches. Full numbers are in [`results.md`](results.md).
+
+## How it works
+
+1. An approved manufacturer registers products. Each item gets a random ID, shown as a QR code outside the box, and a 12-character claim code inside the box.
+2. The chain stores only a hash of the claim code, never the code itself.
+3. A buyer scans the QR code and sees whether the product is registered.
+4. The first buyer with the correct code becomes the owner and receives 10 FPD reward coins.
+5. A wrong code is recorded, so later scans of a copied QR code show a warning.
+
+## Folders
+
+| Path | What is inside |
+| :-- | :-- |
+| `contracts/` | `ProductRegistry.sol` and `FPDToken.sol`, with version 1 in `baseline/` for comparison |
+| `index.html` | The web app: check, claim, register and print labels |
+| `tests/` | Tests, attack scenarios and gas measurements |
+| `analysis/`, `figs/` | Clone attack simulation and charts |
+| `report/` | LaTeX report |
+
+## Run the tests
+
+You need Node.js 18 or newer. No wallet or ETH is needed.
+
+```powershell
+npm install
+npm test
 ```
-contracts/ProductRegistry.sol        main contract (v2)
-contracts/FPDToken.sol               ERC-20 reward coin, 10 M cap, minter set once
-contracts/baseline/                  v1 contracts, kept only as a benchmark
-index.html                           the whole web app (verify, claim, register, labels)
-tests/run_all.js                     20 tests, 10 attacks, gas, scale, latency  -> results.md, results.json
-tests/central_server.js              centralized baseline server used by the tests
-tests/sepolia_latency.js             measures real verification time on Sepolia
-analysis/clone_sim.py                Monte Carlo clone-attack simulation -> analysis/clone_sim.json
-analysis/make_charts.py              all report charts -> figs/
-```
 
-## 1. Run the tests (no wallet or ETH needed)
+## Deploy your own copy
 
-1. Install Node.js 18 or newer.
-2. In this folder: `npm install`, then `npm test` (about 3 minutes).
-3. Optional: `python3 analysis/clone_sim.py` and `python3 analysis/make_charts.py` (needs matplotlib).
-
-Options: `SCALE=100,1000,5000,10000 npm test` for the full scale test; `OPTIMIZER=off npm test` to match Remix's default compiler settings.
-
-## 2. Deploy v2 on Sepolia (Remix + MetaMask)
-
-The v1 contract you deployed earlier is NOT compatible with the new page. Deploy v2:
-
-1. Remix: create `FPDToken.sol` and `ProductRegistry.sol` with the code from `contracts/`.
-2. Compiler 0.8.x. Recommended: Advanced settings -> Enable optimization (200), so gas matches the report.
-3. Deploy & run -> Environment "Injected Provider - MetaMask" (Sepolia).
-4. Deploy `FPDToken` (no arguments). Copy its address.
-5. Deploy `ProductRegistry` with `tokenAddress` = the token address and `ownerCompany` = your company name, e.g. "BUBT Demo Electronics".
-6. On the FPDToken, call `setMinter(<ProductRegistry address>)` (works once only).
-7. Optional: `addManufacturer(<wallet>, "<Company name>")` for other team wallets.
-8. In `index.html`, set `CONTRACT_ADDRESS` to the ProductRegistry address.
-9. In `report.tex`, set `\registryaddress` (top of the file) to the same address.
-
-## 3. Host the page so phones can open the QR link
-
-Upload `index.html` to Netlify Drop, GitHub Pages or Vercel (camera scanning needs https), then set `PUBLIC_URL` in `index.html` to that address before registering products.
-
-## 4. Measure real Sepolia latency (optional, for the report)
-
-`ADDRESS=0xYourRegistry npm run latency`
-
-## How claiming works
-
-Each item gets a random 32-byte product ID (in the QR code, outside the box) and a 12-character claim code (print it INSIDE the box). The chain stores only keccak256(id, code). The first buyer with the right code owns the record and gets 10 FPD; a wrong code is recorded (`failedClaims`), so later scans of a copied QR code show a caution.
+1. In [Remix](https://remix.ethereum.org), compile both contracts with Solidity 0.8.x and optimization on (200 runs).
+2. Choose "Injected Provider - MetaMask" on the Sepolia network.
+3. Deploy `FPDToken`, then deploy `ProductRegistry` with the token address and your company name.
+4. On `FPDToken`, call `setMinter` with the `ProductRegistry` address. This works only once.
+5. In `index.html`, set `CONTRACT_ADDRESS`. After you host the page, set `PUBLIC_URL` too.
