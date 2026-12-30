@@ -1,3 +1,5 @@
+<a href="https://jahidulsh.github.io/#detector"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/desk-dark.webp"><img src="docs/desk-light.webp" alt="Two boxes that look the same. One has a green tick, the other an orange cross" width="100%"></picture></a>
+
 # Fake Product Detector
 
 A blockchain system that helps buyers check whether a product is genuine. The buyer scans a QR code on the box, then claims the product with a secret code printed inside it.
